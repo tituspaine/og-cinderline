@@ -69,11 +69,19 @@ h1 span{color:#ff6d2f}
 #homeButton{background:transparent}
 @media(max-height:625px){#mast{margin-top:0}#mast .small,#foot p{display:none}#foot{padding-bottom:0;gap:2px}#foot .flex{margin-top:3px}#foot h2{font-size:19px}.hot{height:46px}#foot button{min-height:41px}main{padding-top:max(env(safe-area-inset-top),8px);padding-bottom:max(env(safe-area-inset-bottom),8px)}#progress{margin:5px 0}.panel p{margin-top:8px;font-size:14px}#hint{bottom:16px;font-size:13px}#feedback{font-size:10px;padding:6px}#pedals button{width:68px}#levels{gap:6px}#levels button{padding:6px;font-size:14px}#choose{width:min(94vw,680px);padding:10px}#levels{grid-template-columns:repeat(4,1fr)}}
 @media(max-width:375px){#foot button{font-size:15px;min-width:126px;padding-inline:8px}#pedals button{width:18vw;min-width:48px}.group{gap:5px}#time{font-size:22px}#speed{font-size:19px}#foot{padding-bottom:0}#course{font-size:10px}}
+#series{width:auto;padding:0 13px;font-size:13px;min-height:39px}
+#series[aria-pressed=true],#jump{background:#f8cf68;color:#132031}
+#jump,#gate{position:absolute;bottom:calc(max(17vh,85px) + env(safe-area-inset-bottom))}
+#jump{right:max(16px,env(safe-area-inset-right));min-width:93px;font-size:14px}
+#gate{left:max(16px,env(safe-area-inset-left));background:#142030d9;border:1px solid #ffdd8855;color:#ffdc9b;border-radius:9px;padding:8px 10px;font:750 12px/1.3 system-ui;text-align:center}
+#jump:disabled{opacity:.6}
+@media(max-height:540px){#jump,#gate{bottom:73px}#jump{min-height:37px}}
+@media(max-width:359px){.logo{font-size:15px}.logo svg{width:25px}#series{font-size:11px;padding:0 8px}}
 </style>
 <link rel="manifest" href="/app.webmanifest">
 <link rel="apple-touch-icon" href="/icon-192.png">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
-<meta name="description" content="Race a trail bike across eight mountain passes. Chase your best run, land flips for time bonuses and collect gold medals.">
+<meta name="description" content="Ride eight classic mountain passes and eight rally circuits. Hit brake, speed and jump gates across mud, ice and boost zones.">
 <link rel="author" href="https://og-cinderline.tituspainework.workers.dev/source/">
 <script src="/install.js" defer></script>
 </head>
@@ -88,6 +96,7 @@ h1 span{color:#ff6d2f}
  <div><div id="speed"></div><div id="hearts"></div></div>
 </div>
 <div class="group">
+<button id="series" aria-pressed="false">Gate rally</button>
 <button id="mute" aria-label="Mute sound" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3Z"/><path class="wave" d="M16 8q4 4 0 8M19 5q7 7 0 14"/><path class="cross" d="m16 10 5 5m-5 0 5-5"/></svg></button>
 <button id="pause" hidden aria-label="Pause"><svg viewBox="0 0 24 24"><path stroke-width="4" d="M8 5v14M16 5v14"/></svg></button>
 </div>
@@ -100,6 +109,7 @@ h1 span{color:#ff6d2f}
  <div class="flex"><button id="select">Courses</button><button class="hot" id="ride">Ride now <svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></div>
  <p id="prompt">Ride the ridges. Land flips to shave seconds off your time.</p>
 </div>
+<button id="jump" hidden>BOOST · J</button><div id="gate" hidden></div>
 <div id="hint" hidden>Hold Gas or ↑ to ride</div>
 <div id="pedals" hidden>
  <div class="group">
@@ -150,8 +160,40 @@ try{
  if(Array.isArray(data?.records)&&data.records.length===8)records=data.records;
  muted=!!data?.muted;
 }catch{}
-function save(){try{localStorage.setItem('cinder:1',JSON.stringify({records,muted}))}catch{}}
-const medal=i=>!records[i]?'':records[i].score<=trails[i][1]?'Gold':records[i].score<=trails[i][1]*1.2?'Silver':'Bronze';
+let rally=false,rallyRecords=Array(8).fill(null),stops=[],cleared=0,cooldown=0,need=0;
+const classicRecords=records;
+try{const a=JSON.parse(localStorage.getItem('cinder:rally'));if(a?.length===8)rallyRecords=a}catch{}
+function save(){try{
+ localStorage.setItem('cinder:1',JSON.stringify({records:classicRecords,muted}));
+ localStorage.setItem('cinder:rally',JSON.stringify(rallyRecords));
+}catch{}}
+// Rally circuits join a level timing zone to an individually shaped climb and descent.
+const stages=['JJJJJJ','FFJJFF','BBJBFB','FFBBJF','JJFFJJ','JFBBFJ','BJFJBF','FJBJFBFJ'];
+const task={J:'Jump · J',B:'Brake ≤ 32',F:'Speed ≥ 43'};
+function rallyRoute(){
+ const route=[0,0];cleared=0;cooldown=0;
+ stops=[...stages[stage]].map((type,i)=>{
+  const base=route.at(-1);
+  route.push(base,base);
+  const x=(route.length-1)*12;
+  const h=2+((stage+i*3)%5);
+  route.push(base+((i+stage)%2?1:-1)*h,base+((i*2+stage)%5)-2);
+  const terrain=stage===3?'ice':stage===4?'mud':stage===5?'boost':stage>5?['ice','mud','boost'][i%3]:'';
+  return {type,x,terrain};
+ });
+ route.push(route.at(-1));profile=route;finish=(route.length-1)*12;
+ need=stage<2?3:stage<6?4:stops.length-1;
+ gold=stops.length*4.8;
+}
+function jump(){
+ if(!rally||mode!=='ride'||cooldown>0||!started)return;
+ cooldown=1.4;b.vy=Math.max(5.95,b.vy);b.w*=.4;b.y+=.06;
+ ping(130,480,.19);
+}
+$('jump').onpointerdown=e=>{e.preventDefault();jump()};
+$('jump').onclick=e=>{if(!e.detail)jump()};
+$('series').onclick=()=>{rally=!rally;records=rally?rallyRecords:classicRecords;home(rally?0:stage&&classicRecords[stage-1]?stage:0)};
+const medal=i=>{let goal=rally?stages[i].length*4.8:trails[i][1];return !records[i]?'':records[i].score<=goal?'Gold':records[i].score<=goal*1.2?'Silver':'Bronze'}
 function height(x){
  const u=x/12,i=floor(u);
  if(i<0)return 0;
@@ -211,6 +253,7 @@ onkeydown=e=>{
  if(mode==='home'&&(e.code==='Enter'||e.code==='Space')&&document.activeElement.tagName!=='BUTTON'){e.preventDefault();start();return}
  if(mode!=='ride')return;
  if(e.code==='KeyR'){start();return}
+ if(e.code==='KeyJ'&&!e.repeat)jump()
  if(key){e.preventDefault();keys.add(key);updateInput()}
 };
 onkeyup=e=>{keys.delete(mapping[e.code]);updateInput()};
@@ -223,12 +266,18 @@ function spawn(x){
 }
 function home(n){
  stage=n;[course,gold,,profile]=trails[n];tones=trails[n][2].split(' ');finish=(profile.length-1)*12;
+ if(rally)rallyRoute();else stops=[];
+ $('series').textContent=rally?'Time trials':'Gate rally';
+ $('series').setAttribute('aria-pressed',rally);
+ $('mast').querySelector('.small').textContent=rally?'Enduro · Gate rally':'Enduro · Time trials';
+ $('prompt').textContent=rally?'Clear '+need+' signs. Use Boost to jump, brake below 32 or race over 43 km/h.':'Ride the ridges. Land flips to shave seconds off your time.';
  spawn(4);mode='home';elapsed=0;notice=0;started=false;
  $('tag').textContent='Pass 0'+(stage+1)+' / 08  ·  '+(records[stage]?medal(stage)+' '+fmt(records[stage].score):'Gold '+fmt(gold));
  $('trail').textContent=course;
  resetInput();sound();resize();ui();
 }
 function start(){
+ if(rally)rallyRoute();
  spawn(0);elapsed=bonus=flips=wrongs=checkpoint=notice=0;lives=3;started=false;
  mode='ride';ghost=records[stage]?.trace;trace=[];motor();resetInput();ui();
 }
@@ -238,7 +287,9 @@ function ui(){
  for(const id of ['pedals','pause','stats','progress'])$(id).hidden=!racing;
  $('modal').hidden=menu||racing;$('choose').hidden=mode!=='choose';
  $('result').hidden=menu||racing||mode==='choose';
- $('hint').hidden=!racing||started;
+ $('hint').hidden=!racing||started||rally;
+ $('series').hidden=!menu;
+ $('gate').hidden=$('jump').hidden=!racing||!rally;
  $('feedback').style.opacity=0;
  $('course').textContent=course;
  $('mute').hidden=!menu&&!racing;
@@ -250,18 +301,18 @@ function panel(state,kind,title,value,text,label){
  $('retry').hidden=state==='lost';
 }
 function pause(){
- if(mode==='ride')panel('pause','Paused · '+course,'Take a breather',fmt(elapsed),'Hold Gas to ride, Brake to  down. Lean back or forward with the left controls or ← and →. Match your landing slope for a burst. A full flip earns a 1.5 second bonus.','Resume');
+ if(mode==='ride')panel('pause','Paused · '+course,'Take a breather',fmt(elapsed),rally?'Hold Gas. Use Boost (J) at jump signs, Brake for blue gates and race through green gates. Ice weakens braking. Mud slows you. Gold strips add speed.':'Hold Gas to ride, Brake to slow down. Lean back or forward with the left controls or ← and →. Match your landing slope for a burst. A full flip earns a 1.5 second bonus.','Resume');
  else if(mode==='pause'){mode='ride';ui();motor()}
  else if(mode==='choose')home(stage);
 }
 function picker(){
  mode='choose';resetInput();ui();const grid=$('levels');grid.replaceChildren();
  trails.forEach(([name,goal],i)=>{
-  const button=document.createElement('button');button.disabled=!!i&&!records[i-1];
+  const button=document.createElement('button');button.disabled=!rally&&!!i&&!records[i-1];
   button.dataset.medal=medal(i).toLowerCase();button.className=stage===i?'selected':'';
   const info=document.createElement('small');
   info.textContent=button.disabled?'Locked':records[i]?medal(i)+' '+fmt(records[i].score):'Gold '+fmt(goal);
-  button.append(name,info);button.onclick=()=>home(i);grid.append(button);
+  if(rally&&!records[i])info.textContent='Clear '+(i<2?3:i<6?4:stages[i].length-1)+' signs';button.append(name,info);button.onclick=()=>home(i);grid.append(button);
  });
 }
 $('ride').onclick=start;$('pause').onclick=pause;$('select').onclick=$('homeButton').onclick=picker;
@@ -274,6 +325,7 @@ $('action').onclick=()=>{
 function show(text){notice=1.15;$('feedback').textContent=text}
 function win(){
  const score=max(.01,elapsed+wrongs*2-bonus);
+ if(rally&&cleared<need){panel('lost',course,'Signs missed',cleared+' / '+need,'Jump when the yellow marker is 4 m away. Brake early at blue signs. Hold Gas through green ones.','Retry rally');return}
  const best=!records[stage]||records[stage].score>score;
  if(best){records[stage]={score,trace};save()}
  ping(460,1200,.36);
@@ -293,6 +345,8 @@ function step(dt){
   started=true;$('hint').hidden=true;
  }
  elapsed+=dt;notice-=dt;
+ cooldown=max(0,cooldown-dt);
+ const zone=stops.find(s=>b.x>s.x-19&&b.x<s.x-4)?.terrain;
  const lean=+held.back-(+held.forward),c=cos(b.a),s=sin(b.a);
  let ay=-11.5,ax=0,turn=0,contacts=0;
  for(const side of [-1,1]){
@@ -318,7 +372,7 @@ function step(dt){
    impact=min(.17,abs(b.vy)*.018);
   }
   b.air=b.turn=0;
-  ax+=held.brake?-24:held.gas?13.8:-1.9;
+  ax+=held.brake?(zone==='ice'?-9:-24):held.gas?zone==='mud'?6.5:zone==='boost'?24:13.8:-1.9;
   if(held.gas)turn+=3;
   turn+=lean*28-b.w*2.1;
   if(b.vx>4&&dust.length<52&&Math.random()<.5)
@@ -338,6 +392,12 @@ function step(dt){
  if(b.y+.98*cos(b.a)<height(b.x-.98*sin(b.a))+.13||b.y<height(b.x)-.14){crash();return}
  if(checkpoint<2&&b.x>(checkpoint+1)*finish/3){checkpoint++;show('Flag 0'+checkpoint+' · saved');ping(650,800)}
  if(trace.length<1600&&trace.length<=elapsed*10)trace.push([b.x,b.y,b.a].map(v=>Math.round(v*100)));
+ for(const stop of stops)if(!stop.judged&&b.x>=stop.x){
+  stop.judged=true;
+  stop.ok=stop.type==='J'?b.y>height(b.x)+1.23:stop.type==='F'?roundSpeed()>=43:roundSpeed()<=32;
+  if(stop.ok){cleared++;bonus+=.8;show('Clear · −0.8s');ping(480,870)}
+  else show('Missed sign');
+ }
  const near=height(b.x+min(b.vx*.27,5));
  cameraY=mix(cameraY,mix(b.y-.6,near,.35),1-exp(-dt*6));
  cameraX=mix(cameraX,b.x+b.vx*.13,1-exp(-dt*9));
@@ -399,6 +459,23 @@ function vista(){
    poly(tones[2]+'29',px,top,px+w*.17,top+u*.06,x+w,top+u*.09,px+w*.39,y+.05*u,px+w*.28,y,px+w*.34,y+u*.1,px+w*.07,top+u*.07);
    if(!k||stage===3)poly(tones[2]+'a0',px,top,x+w*.12,top+u*.076,px-w*.055,top+u*.052,px+w*.02,top+u*.073,px+w*.035,top+u*.042,px+w*.17,top+u*.06);
   }
+ }
+}
+const roundSpeed=()=>Math.round(b.vx*3.6);
+function rallySigns(left,right){
+ for(const s of stops){
+  if(s.x<left-2||s.x>right+20)continue;
+  if(s.terrain){
+   const col={mud:'#713e27',ice:'#80dcf7',boost:'#ffd447'}[s.terrain];
+   for(let x=s.x-19;x<s.x-4;x+=.4)wire(col,.18,x,height(x),x+.4,height(x+.4));
+  }
+  if(s.x>right+1)continue;
+  const x=s.x,y=height(x),col=s.type==='J'?golden:s.type==='B'?'#84ddff':'#57ff9d';
+  wire(ink,.06,x,y,x,y+2.46);
+  disk(ink,x,y+2.5,.58);disk(col,x,y+2.5,.52,.06);
+  ctx.save();ctx.translate(x,y+2.5);ctx.scale(1,-1);ctx.fillStyle=col;ctx.font='900 .47px system-ui';ctx.textAlign='center';
+  ctx.fillText(s.judged?(s.ok?'✓':'×'):s.type==='J'?'↑':s.type==='B'?'32':'43',0,.16);ctx.restore();
+  if(s.type==='J'){rect(col,x-.33,y,.66,.52);rect(ink,x-.31,y+.22,.62,.13)}
  }
 }
 function terrain(left,right,low,t){
@@ -501,7 +578,7 @@ function draw(t){
  const left=cameraX-W*(cover?.48:.31)/u,right=left+W/u,low=cameraY-H*(cover?.365:.428)/u;
  vista();
  ctx.save();ctx.translate(-left*u,H+low*u);ctx.scale(u,-u);
- terrain(left,right,low,t);
+ terrain(left,right,low,t);if(rally&&!cover)rallySigns(left,right);
  for(const p of dust){
   ctx.globalAlpha=p[2]*.66;disk(tones[2],p[0],p[1],.17-p[2]*.14);
  }
@@ -522,6 +599,11 @@ function frame(time){
  if(mode==='ride'){
   carry+=dt;
   while(carry>=1/120&&mode==='ride'){step(1/120);carry-=1/120}
+  if(rally){
+   const next=stops.find(s=>!s.judged);
+   $('gate').textContent=!started?'Hold Gas to start':cleared+'/'+need+' · '+(next?task[next.type]+' · '+ceil(next.x-b.x)+'m':'Finish');
+   $('jump').disabled=cooldown>0;$('jump').textContent=cooldown>0?cooldown.toFixed(1)+'s':'BOOST · J';
+  }
   $('speed').textContent=Math.round(b.vx*3.6);
   $('hearts').textContent='♥'.repeat(lives)+'♡'.repeat(3-lives);
   $('time').textContent=fmt(max(0,elapsed+wrongs*2-bonus));

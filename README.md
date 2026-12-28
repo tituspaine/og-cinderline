@@ -2,7 +2,7 @@
 
 [Play in a browser](https://og-cinderline.tituspainework.workers.dev/) · [OG Games](https://oggames.orendrix.com/#game/cinderline)
 
-Race a trail bike across eight mountain passes. Chase your best run, land flips for time bonuses and collect gold medals.
+Ride eight classic mountain passes and eight rally circuits. Hit brake, speed and jump gates across mud, ice and boost zones.
 
 ## How to play
 
